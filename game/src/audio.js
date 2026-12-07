@@ -1,190 +1,153 @@
-// Liga Senja — every sound is synthesised with WebAudio: no audio files, no
-// network. The context starts on the first user gesture; screenshots stay silent.
-import { createRandom } from './random.js';
-
-const NOISE_SEED = 20261207;
+// All sound is synthesised with WebAudio: no audio files, no network, nothing
+// to download. Every method is safe to call before the context exists (the
+// first user gesture unlocks it) and safe when audio is unavailable at all.
 
 export function createAudio() {
-  const random = createRandom(NOISE_SEED);
   let context = null;
-  let noiseBuffer = null;
+  let master = null;
+  let crowdGain = null;
 
   function ensure() {
-    if (context) return context;
+    if (context) return true;
     try {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContext) return null;
+      if (!AudioContext) return false;
       context = new AudioContext();
-      const length = context.sampleRate * 2;
-      noiseBuffer = context.createBuffer(1, length, context.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let index = 0; index < length; index += 1) data[index] = random.next() * 2 - 1;
+      master = context.createGain();
+      master.gain.value = 0.5;
+      master.connect(context.destination);
+      crowdGain = context.createGain();
+      crowdGain.gain.value = 0.0;
+      crowdGain.connect(master);
     } catch {
-      context = null;
+      return false;
     }
-    return context;
+    return true;
   }
 
-  function noiseSource() {
+  /** Call from any user gesture so later sounds are allowed to play. */
+  function resume() {
+    if (!ensure()) return;
+    if (context.state === 'suspended') context.resume().catch(() => {});
+  }
+
+  function tone(freqFrom, freqTo, duration, type, volume, when = 0) {
+    if (!ensure()) return;
+    const t0 = context.currentTime + when;
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqFrom, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqTo), t0 + duration);
+    gain.gain.setValueAtTime(volume, t0);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.02);
+  }
+
+  function noise(duration, volume, filterFreq, when = 0) {
+    if (!ensure()) return;
+    const t0 = context.currentTime + when;
+    const length = Math.max(1, Math.floor(context.sampleRate * duration));
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
     const source = context.createBufferSource();
-    source.buffer = noiseBuffer;
-    source.loop = true;
-    return source;
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = filterFreq;
+    filter.Q.value = 0.8;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(volume, t0);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    source.start(t0);
+    source.stop(t0 + duration + 0.02);
   }
 
-  function envelope(gain, peak, attack, decay) {
-    const now = context.currentTime;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + attack + decay);
+  /** The thump of a kick: a low sine dropping fast, plus a short noise burst. */
+  function playThump(power) {
+    const strong = power > 0.6;
+    tone(strong ? 110 : 130, 55, 0.09, 'sine', strong ? 0.5 : 0.3);
+    noise(0.05, strong ? 0.25 : 0.14, 900);
   }
 
-  return {
-    /** Call from any user gesture so later sounds are allowed to play. */
-    unlock() {
-      const ctx = ensure();
-      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
-    },
-    enabled() {
-      return context !== null;
-    },
-    /** A kick: a low sine thump plus a short noise burst. Harder kicks go lower. */
-    playKick(power) {
-      const ctx = ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(power > 650 ? 110 : 150, now);
-      osc.frequency.exponentialRampToValueAtTime(55, now + 0.09);
-      const gain = ctx.createGain();
-      envelope(gain, power > 650 ? 0.5 : 0.3, 0.005, 0.1);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.12);
-      const burst = noiseSource();
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 900;
-      const burstGain = ctx.createGain();
-      envelope(burstGain, 0.18, 0.003, 0.05);
-      burst.connect(filter).connect(burstGain).connect(ctx.destination);
-      burst.start(now);
-      burst.stop(now + 0.06);
-    },
-    /** A whistle: a bright square tone with vibrato. `times` blows, 1 or 3. */
-    playWhistle(times) {
-      const ctx = ensure();
-      if (!ctx) return;
-      for (let blow = 0; blow < times; blow += 1) {
-        const start = ctx.currentTime + blow * 0.45;
-        const osc = ctx.createOscillator();
-        osc.type = 'square';
-        osc.frequency.value = 2150;
-        const lfo = ctx.createOscillator();
-        lfo.frequency.value = 28;
-        const lfoGain = ctx.createGain();
-        lfoGain.gain.value = 90;
-        lfo.connect(lfoGain).connect(osc.frequency);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(0.16, start + 0.03);
-        gain.gain.setValueAtTime(0.16, start + 0.28);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.36);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + 0.4);
-        lfo.start(start);
-        lfo.stop(start + 0.4);
-      }
-    },
-    /** The crowd roars when the ball crosses the line: filtered noise swelling up. */
-    playGoalCheer() {
-      const ctx = ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const cheer = noiseSource();
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 800;
-      filter.Q.value = 0.6;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.55, now + 0.25);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.2);
-      cheer.connect(filter).connect(gain).connect(ctx.destination);
-      cheer.start(now);
-      cheer.stop(now + 2.3);
-    },
-    /** Applause after a goal: repeated short bursts, fading over a few seconds. */
-    playApplause() {
-      const ctx = ensure();
-      if (!ctx) return;
-      for (let clap = 0; clap < 14; clap += 1) {
-        const start = ctx.currentTime + 0.15 + clap * 0.16 + random.next() * 0.05;
-        const burst = noiseSource();
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'highpass';
-        filter.frequency.value = 1200;
-        const gain = ctx.createGain();
-        const peak = 0.22 * (1 - clap / 18);
-        gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(Math.max(peak, 0.02), start + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.07);
-        burst.connect(filter).connect(gain).connect(ctx.destination);
-        burst.start(start);
-        burst.stop(start + 0.09);
-      }
-    },
-    /** A firework pop: a noise crack plus a falling sine. */
-    playFireworkPop() {
-      const ctx = ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const burst = noiseSource();
-      const gain = ctx.createGain();
-      envelope(gain, 0.3, 0.004, 0.25);
-      burst.connect(gain).connect(ctx.destination);
-      burst.start(now);
-      burst.stop(now + 0.3);
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(420, now);
-      osc.frequency.exponentialRampToValueAtTime(90, now + 0.4);
-      const oscGain = ctx.createGain();
-      envelope(oscGain, 0.2, 0.01, 0.4);
-      osc.connect(oscGain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.45);
-    },
-    /** A quiet tick for the last ten seconds of the match. */
-    playTick() {
-      const ctx = ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = 950;
-      const gain = ctx.createGain();
-      envelope(gain, 0.12, 0.002, 0.05);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.06);
-    },
-    /** A goalkeeper's save: a dull thud. */
-    playSave() {
-      const ctx = ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(180, now);
-      osc.frequency.exponentialRampToValueAtTime(70, now + 0.1);
-      const gain = ctx.createGain();
-      envelope(gain, 0.35, 0.005, 0.12);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.14);
-    },
-  };
+  /** A referee whistle: a square wave with vibrato. times: how many blasts. */
+  function playWhistle(times) {
+    if (!ensure()) return;
+    for (let blast = 0; blast < times; blast += 1) {
+      const t0 = context.currentTime + blast * 0.45;
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      const lfo = context.createOscillator();
+      const lfoGain = context.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 2200;
+      lfo.type = 'sine';
+      lfo.frequency.value = 28;
+      lfoGain.gain.value = 180;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.22, t0 + 0.02);
+      gain.gain.setValueAtTime(0.22, t0 + 0.28);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + 0.4);
+      lfo.start(t0);
+      lfo.stop(t0 + 0.4);
+    }
+  }
+
+  /** A goal cheer: filtered white noise swelling up and falling over ~2 seconds. */
+  function playCheer() {
+    noise(2.0, 0.5, 1100);
+    noise(1.2, 0.3, 2400, 0.1);
+    tone(392, 392, 0.5, 'triangle', 0.08, 0.05);
+    tone(523, 523, 0.5, 'triangle', 0.08, 0.12);
+  }
+
+  /** Applause after a goal: repeated short noise bursts, fading over ~2.5 s. */
+  function playApplause() {
+    for (let i = 0; i < 14; i += 1) {
+      noise(0.07, 0.22 * (1 - i / 18), 1800 + Math.random() * 1200, i * 0.16);
+    }
+  }
+
+  /** The tick of the clock in the last ten seconds. */
+  function playTick() {
+    tone(1500, 1500, 0.05, 'square', 0.12);
+  }
+
+  /** A keeper's save: a dull thud. */
+  function playSave() {
+    tone(90, 45, 0.14, 'sine', 0.45);
+    noise(0.08, 0.2, 500);
+  }
+
+  /** One firework pop: a short noise burst and a falling sine. */
+  function playFireworkPop() {
+    noise(0.25, 0.3, 3000);
+    tone(600, 120, 0.3, 'sine', 0.2);
+  }
+
+  /** A soft UI click for buttons and menus. */
+  function playClick() {
+    tone(700, 700, 0.05, 'triangle', 0.15);
+  }
+
+  /** The crowd's background murmur follows the excitement level, 0 to 1. */
+  function setCrowd(level) {
+    if (!ensure() || !crowdGain) return;
+    crowdGain.gain.setTargetAtTime(0.02 + level * 0.06, context.currentTime, 0.4);
+  }
+
+  return { resume, playThump, playWhistle, playCheer, playApplause, playTick, playSave, playFireworkPop, playClick, setCrowd };
 }

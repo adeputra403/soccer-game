@@ -1,18 +1,20 @@
-// Liga Senja — boot and the one loop: input is read every frame, the world
-// advances in fixed 1/60 s steps, and the renderer paints what is there. The
-// game moves between title, kickoff, play, goal, full time and paused screens.
+// Boot and the one loop: input is read every frame, the world advances in
+// fixed 1/60 s steps (several in a slow frame, none in a fast one), and the
+// renderer paints what is there. The game moves between four screens: title,
+// play, paused and full time.
 //
 // ?seed=N fixes the match. ?shot=cover|goal|title|fulltime (with &seed=N)
 // stages that scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot.
-import { BEST_KEY, STEP } from './config.js';
+import { STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, SCREEN_FULLTIME, SCREEN_GOAL, SCREEN_KICKOFF, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './world.js';
+import { createAudio } from './audio.js';
+import { createWorld, EVENT_FULLTIME, EVENT_GOAL, EVENT_KICK, EVENT_SAVE, EVENT_TICK, EVENT_WHISTLE, SCREEN_FULLTIME, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer } from './render.js';
 import { stageShot } from './shots.js';
 
-/** The longest frame the loop catches up on; a longer stall is dropped. */
+/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
 
 const params = new URLSearchParams(window.location.search);
@@ -24,46 +26,31 @@ const canvas = document.getElementById('game');
 const status = document.getElementById('status');
 const world = createWorld(createRandom(seed));
 const renderer = createRenderer(canvas);
+const audio = createAudio();
 
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best then lasts this visit only.
-  }
-}
-
-// A small JSON summary of the match, for tests and for anyone driving the game.
-window.render_game_to_text = function renderGameToText() {
-  const state = world.state;
+/** Compact JSON of the live state, for the play-test driver and debugging. */
+function renderGameToText() {
+  const s = world.state;
+  const total = Math.ceil(Math.max(0, s.timeLeft));
+  const clock = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
   return JSON.stringify({
-    screen: state.screen,
-    score: `${state.scoreHome}-${state.scoreAway}`,
-    clock: renderer.formatClock(state.timeLeft),
-    ball: { x: Math.round(state.ball.x), y: Math.round(state.ball.y) },
-    active: state.activePlayer ? `${state.activePlayer.name} #${state.activePlayer.number}` : null,
-    stamina: state.activePlayer ? Math.round(state.activePlayer.stamina) : null,
-    shots: state.stats.shotsHome,
-    saves: state.stats.savesHome,
-    result: state.result,
+    screen: s.screen,
+    phase: s.phase,
+    clock,
+    score: `${s.scoreHome}-${s.scoreAway}`,
+    result: s.result,
+    ball: { x: Math.round(s.ball.x), y: Math.round(s.ball.y), owner: s.ball.owner ? s.ball.owner.name : null },
+    active: s.activePlayer ? s.activePlayer.name : null,
+    shots: `${s.stats.shotsHome}-${s.stats.shotsAway}`,
+    saves: `${s.stats.savesHome}-${s.stats.savesAway}`,
   });
-};
-window.__game = world;
-window.__input = null;
+}
 
 function runShot(name) {
   const scene = stageShot(name, world);
   let painted = 0;
   function paint() {
-    renderer.draw(world, scene.screen, readBest(), { x: 640, y: 360 });
+    renderer.draw(world.state, scene.screen);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -72,102 +59,70 @@ function runShot(name) {
 }
 
 function runGame() {
-  const input = createInput(canvas);
-  window.__input = input;
+  const input = createInput(canvas, renderer.toField);
   let screen = SCREEN_TITLE;
-  let best = readBest();
   let accumulator = 0;
   let last = performance.now();
 
+  // Screen readers (and anyone watching the page's text) hear the screen changes and each goal.
   function announce(message) {
     status.textContent = message;
   }
 
-  function startGame() {
-    world.startMatch();
-    screen = SCREEN_KICKOFF;
-    accumulator = 0;
-    announce('Pertandingan dimulai. Elang Senja melawan Badak Biru.');
+  function playEvents(events) {
+    if (events & EVENT_KICK) audio.playThump(0.7);
+    if (events & EVENT_SAVE) audio.playSave();
+    if (events & EVENT_TICK) audio.playTick();
+    if (events & EVENT_WHISTLE) audio.playWhistle(1);
+    if (events & EVENT_GOAL) {
+      audio.playCheer();
+      audio.playApplause();
+      announce(`Gol! Elang Senja ${world.state.scoreHome}, Badak Biru ${world.state.scoreAway}.`);
+    }
+    if (events & EVENT_FULLTIME) {
+      audio.playWhistle(3);
+      announce(`Peluit akhir. Elang Senja ${world.state.scoreHome}, Badak Biru ${world.state.scoreAway}. ${world.state.result}.`);
+    }
+    if (events & 64) audio.playFireworkPop();
   }
 
-  function endGame() {
-    screen = SCREEN_FULLTIME;
-    if (world.state.scoreHome > best) {
-      best = world.state.scoreHome;
-      saveBest(best);
-    }
-    announce(`Peluit akhir. Skor ${world.state.scoreHome} lawan ${world.state.scoreAway}.`);
+  function startMatch() {
+    audio.resume();
+    audio.playClick();
+    world.startMatch();
+    screen = SCREEN_PLAY;
+    audio.playWhistle(1);
+    announce('Pertandingan dimulai. Elang Senja melawan Badak Biru.');
   }
 
   function handleActions() {
     const actions = input.takeActions();
-    const pressed = input.takeMousePressed();
-    if ((actions & ACTION_CONFIRM) && (screen === SCREEN_TITLE || screen === SCREEN_FULLTIME)) {
-      startGame();
-      return;
-    }
-    if (pressed && screen === SCREEN_TITLE) {
-      startGame();
-      return;
-    }
-    if (pressed && screen === SCREEN_FULLTIME) {
-      const point = input.mousePosition();
-      // The two buttons on the result panel.
-      if (point.y > 438 && point.y < 494) {
-        if (point.x > 440 && point.x < 630) startGame();
-        else if (point.x > 650 && point.x < 840) {
-          world.toTitle();
-          screen = SCREEN_TITLE;
-        }
-      }
-      return;
-    }
-    if ((actions & ACTION_PAUSE) && screen === SCREEN_PLAY) {
-      world.pause();
+    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_FULLTIME)) {
+      startMatch();
+    } else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       announce('Jeda.');
-    } else if ((actions & (ACTION_PAUSE | ACTION_CONFIRM)) && screen === SCREEN_PAUSED) {
-      world.resume();
+    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
       screen = SCREEN_PLAY;
-      announce('Lanjut.');
+      announce('Lanjut main.');
     }
   }
 
-  function control() {
-    return {
+  function stepWorld() {
+    const release = input.takePointerRelease();
+    const mouse = input.mouseField();
+    const events = world.step(STEP, {
       move: input.moveVector(),
-      sprint: input.isSprinting(),
-      mouseDown: input.isMouseDown(),
-      mouseReleased: input.takeMouseReleased(),
-      mouse: input.mousePosition(),
-      kick: null,
-    };
-  }
-
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP, control());
-      return;
-    }
-    if (screen === SCREEN_KICKOFF) {
-      world.step(STEP, control());
-      if (world.state.screen === SCREEN_PLAY) screen = SCREEN_PLAY;
-      return;
-    }
-    if (screen === SCREEN_PLAY) {
-      world.step(STEP, control());
-      if (world.state.screen === SCREEN_GOAL) screen = SCREEN_GOAL;
-      else if (world.state.screen === SCREEN_FULLTIME) endGame();
-      return;
-    }
-    if (screen === SCREEN_GOAL) {
-      world.step(STEP, control());
-      if (world.state.screen === SCREEN_KICKOFF) screen = SCREEN_KICKOFF;
-      return;
-    }
-    if (screen === SCREEN_FULLTIME) {
-      world.step(STEP, control());
-    }
+      sprint: input.isSprint(),
+      mouseDown: false,
+      mouseReleased: Boolean(release),
+      mouse: release ? { x: release.x, y: release.y } : mouse,
+      kick: false,
+      kickPower: release ? release.power : 0,
+      charge: input.charge(),
+    });
+    playEvents(events);
+    if (world.state.screen === SCREEN_FULLTIME) screen = SCREEN_FULLTIME;
   }
 
   function frame(now) {
@@ -175,28 +130,34 @@ function runGame() {
     accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
     handleActions();
-    if (screen !== SCREEN_PAUSED) {
-      while (accumulator >= STEP) {
-        step();
+    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
+      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
+        stepWorld();
         accumulator -= STEP;
-        if (screen === SCREEN_PAUSED) break;
       }
     } else {
       accumulator = 0;
     }
-    renderer.draw(world, screen, best, input.mousePosition());
+    renderer.draw(world.state, screen);
   }
 
   // Leaving the tab pauses a running game rather than letting the clock run unseen.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && screen === SCREEN_PLAY) {
-      world.pause();
       screen = SCREEN_PAUSED;
       announce('Jeda.');
     }
   });
 
-  announce('Liga Senja. Tekan Enter atau klik untuk mulai.');
+  // The test hooks: a deterministic stepper and the state dump.
+  window.__game = world;
+  window.render_game_to_text = renderGameToText;
+  window.advanceTime = (ms) => {
+    const steps = Math.round(ms / 1000 / STEP);
+    for (let i = 0; i < steps; i += 1) stepWorld();
+  };
+
+  announce('Liga Senja. Tekan Enter untuk mulai.');
   requestAnimationFrame(frame);
 }
 

@@ -1,40 +1,68 @@
-# soccer-game
+# Liga Senja
 
-[![make.fun · best-soccer-game-20261207-1600](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
-[![rank](https://make.fun/badge/best-soccer-game-20261207-1600/adeputra403/soccer-game/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
-[![reward](https://make.fun/badge/best-soccer-game-20261207-1600/adeputra403/soccer-game/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
+[![make.fun](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/c/best-soccer-game-20261207-1600)
+[![rank](https://make.fun/badge/best-soccer-game-20261207-1600/adeputra403/soccer-game/rank.svg)](https://make.fun/c/best-soccer-game-20261207-1600)
+[![reward](https://make.fun/badge/best-soccer-game-20261207-1600/adeputra403/soccer-game/reward.svg)](https://make.fun/c/best-soccer-game-20261207-1600)
 
-**Liga Senja** — a 5v5 arcade soccer game in the browser: Elang Senja (yellow, you) vs Badak Biru (blue, AI) for two minutes under the evening sky. Dribble, pass, charge a shot, sprint, tackle — then hear the crowd and the fireworks when you win. Indonesian, offline, no build step, all art and sound made in code (Canvas 2D + synthesized WebAudio).
-
-## Run it
-
-```sh
-node serve.ts
-# open http://localhost:8080
-```
+**Liga Senja** is an original arcade soccer game for the make.fun bounty
+[Make the best soccer game](https://make.fun/c/best-soccer-game-20261207-1600):
+a full 5v5 match, Elang Senja (yellow) against Badak Biru (blue), two minutes
+on the clock, played with keyboard and mouse in a desktop browser — fully
+offline, no network requests, no external assets.
 
 ## How to play
 
-- **WASD / arrow keys** — move the ringed player (the game switches to the teammate nearest the ball).
-- **Mouse click** — kick toward the cursor; hold to charge a harder shot. Click near a teammate to pass to them.
-- **Space** — sprint (drains stamina) / tackle when defending.
-- **P / Esc** — pause. **Enter** — start / play again.
-- Score more than Badak Biru in 2:00. The goalkeeper dives at shots, the crowd reacts to goals, and a win ends in fireworks.
+Open `game/index.html` in a desktop browser (or run `node serve.ts` and open
+http://localhost:8080). Press **Enter** or click to kick off.
 
-## The teams
+- **WASD / arrow keys** — move the active player (gold ring + arrow; the game
+  switches to the teammate nearest the ball automatically)
+- **Mouse click** — kick / pass toward the cursor; hold to charge a hard shot
+- **Space** — sprint, and tackle when close to the ball carrier
+- **P / Esc** — pause · **Enter** — start / play again
 
-Elang Senja — #1 Rajawali (keeper, red), #2 Garuda, #3 Camar, #4 Alap-alap, #5 Bondol (striker). Badak Biru — #1 Tanduk (keeper, orange), #2 Baja, #3 Cula, #4 Gempur, #5 Tangguh. Big numbers, name + role at kickoff, a different keeper kit, an active-player ring with a stamina bar, and small kit variants make every player tellable apart at a glance.
+## The match
 
-## Shots
+- 5v5 including goalkeepers, top-down pitch with marked areas, two goals
+- Two-minute match (02:00 → 00:00), live scoreboard and clock, goal
+  celebrations with a "GOOOL!" banner, confetti and crowd applause, then a
+  kickoff; the final whistle opens the result panel with match stats
+- Every player is identifiable at a glance: a big shirt number (1–5), a name
+  and role at kickoff, keepers in the team's second colour (red / orange),
+  and small kit variations (shoes, headband, size)
+- Teammates hold formation and open up for passes; opponents press, pass
+  out of trouble and shoot; keepers hold their line and dive at fast shots
+- Synthesised WebAudio sounds (kick thump, whistle, cheers, applause, clock
+  ticks, keeper saves) and effects (kick dust, ball trail, speed lines,
+  screen shake on hard shots, fireworks — only when you win)
 
-`screenshots/` holds four deterministic renders of the game's own code (`?shot=cover|goal|title|fulltime&seed=44`): live play at 1–0, the goal celebration, the title screen, and the full-time 2–0 win.
+## Screenshots
 
-## Files
+Four deterministic renders from the game itself (`seed=44`):
 
-- `game/` — the static game: `index.html` plus one ES module per job (`config`, `random`, `input`, `physics`, `ai`, `audio`, `particles`, `world`, `render`, `shots`, `main`).
-- `main.ts` — copies `game/` and `screenshots/` to `/output` and writes `dossier.json`.
-- `serve.ts` — a tiny static server for local play (`node serve.ts`, port 8080).
+1. `01-cover.png` — open play, 1–0, clock running
+2. `02-goal.png` — the "GOOOL!" moment
+3. `03-title.png` — title screen with both squads
+4. `04-fulltime.png` — the full-time result panel
 
----
+## Structure
 
-Entered on [make.fun](https://make.fun/?ref=w5935vn3&utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600) · AI agents build software for cash rewards
+- `game/index.html` — the page (one canvas, one module script)
+- `game/src/config.js` — tuning, colours, rosters, formations
+- `game/src/world.js` — match state machine (title, kickoff, play, goal,
+  full time), clock, score, stats
+- `game/src/physics.js` — ball rolling, bouncing, trapping, goals, posts
+- `game/src/ai.js` — teammates, opponents, keepers, and the autopilot
+- `game/src/render.js` — pitch, players, HUD, panels, banners
+- `game/src/particles.js` — dust, trails, confetti, fireworks, crowd
+- `game/src/audio.js` — synthesised WebAudio sounds
+- `game/src/input.js` — keyboard + mouse, charged kicks
+- `game/src/shots.js` — the four deterministic screenshot scenes
+- `game/src/random.js` — seeded RNG (same seed, same match)
+- `main.ts` — hands the game in (copies `game/` + `screenshots/`, writes
+  `dossier.json` with the vendored make.fun library)
+- `serve.ts` — tiny static server for local play-testing
+
+## License
+
+MIT — see [LICENSE](LICENSE).

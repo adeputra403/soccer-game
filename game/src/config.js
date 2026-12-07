@@ -1,95 +1,151 @@
-// Liga Senja — configuration: the pitch, the two teams, the match rules.
-// Every number a designer would tune lives here, above the physics.
-export const VIEW = { width: 1280, height: 720 };
+// Liga Senja — every tuning number, colour and roster in one place.
+// The playfield is a fixed 1280x720 logical area; the renderer scales it to
+// the window, so no rule below depends on the screen size.
+export const FIELD = { width: 1280, height: 720 };
+
+/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
+
+/** A match lasts two minutes: the clock runs 02:00 down to 00:00. */
 export const MATCH_SECONDS = 120;
+
+/** The pitch rectangle and the centre spot. The stands sit outside it. */
+export const PITCH = { left: 90, right: 1190, top: 84, bottom: 636, centerX: 640, centerY: 360 };
+
+/** Goal mouths: height of the opening, depth of the net behind the line. */
+export const GOAL = { mouth: 150, depth: 26 };
+
 export const BALL_RADIUS = 9;
-
-// The pitch: a wide top-down field with room for the stands around it.
-export const PITCH = { x: 48, y: 104, width: 1184, height: 576 };
-export const GOAL_MOUTH = 150;
-export const GOAL_DEPTH = 30;
-export const PITCH_CENTER = {
-  x: PITCH.x + PITCH.width / 2,
-  y: PITCH.y + PITCH.height / 2,
-};
-
-// Movement and the ball.
 export const PLAYER_RADIUS = 17;
-export const STRIKER_RADIUS = 19;
-export const WALK_SPEED = 235;
-export const SPRINT_SPEED = 345;
-export const AI_SPEED = 228;
-export const GOALKEEPER_SPEED = 210;
-export const GOALKEEPER_DIVE_SPEED = 370;
-export const STAMINA_MAX = 100;
-export const STAMINA_DRAIN = 32;
-export const STAMINA_REGEN = 20;
-export const KICK_RANGE = 56;
-export const KICK_MIN_POWER = 300;
-export const KICK_MAX_POWER = 900;
-export const KICK_CHARGE_SECONDS = 0.7;
-export const TACKLE_RANGE = 40;
-export const TACKLE_COOLDOWN = 0.8;
-export const BALL_FRICTION = 1.35;
-export const BALL_MAX_SPEED = 1050;
+export const KEEPER_RADIUS = 19;
 
-// Timings for the match flow.
-export const KICKOFF_SECONDS = 1.6;
-export const GOAL_CELEBRATION_SECONDS = 2.8;
-export const FINAL_WHISTLE_SECONDS = 1.2;
-
-// The two teams. Elang Senja (the player) attacks the right goal; Badak Biru
-// (the AI) attacks the left. Goalkeepers wear their own colour, as in real football.
-export const TEAMS = {
-  home: {
-    key: 'home',
-    name: 'ELANG SENJA',
-    short: 'SENJA',
-    color: '#FFC107',
-    dark: '#C49000',
-    numberColor: '#111111',
-    keeperColor: '#E53935',
-    keeperNumberColor: '#FFFFFF',
-    attacksRight: true,
-  },
-  away: {
-    key: 'away',
-    name: 'BADAK BIRU',
-    short: 'BADAK',
-    color: '#1565C0',
-    dark: '#0D3B66',
-    numberColor: '#FFFFFF',
-    keeperColor: '#FB8C00',
-    keeperNumberColor: '#1A1A1A',
-    attacksRight: false,
-  },
+export const PLAYER = {
+  /** Top speed of an outfield player, pixels per second. */
+  speed: 235,
+  keeperSpeed: 255,
+  /** Sprint multiplies top speed while Space is held. */
+  sprintMult: 1.45,
+  /** How fast a player gets up to speed, per second. */
+  accel: 1500,
+  /** Goalkeeper's lunge speed when diving at a shot. */
+  diveSpeed: 460,
+  /** Seconds a dive lasts before the keeper recovers. */
+  diveTime: 0.55,
+  /** Seconds between two tackles by the same player. */
+  tackleCooldown: 0.8,
+  /** How far a tackle reaches from the tackler. */
+  tackleRange: 48,
+  /** Seconds of sprint before stamina runs out, and how fast it comes back. */
+  staminaMax: 3.5,
+  staminaRegen: 1.1,
 };
 
-// One entry per player: number, bird/rhino name, role, kickoff spot.
-// Spots are for the home side (defending the left goal); the away side mirrors them.
-export const SQUAD = [
-  { number: 1, name: 'Rajawali', role: 'KIPER', keeper: true, x: 104, y: 392 },
-  { number: 2, name: 'Garuda', role: 'BEK', keeper: false, x: 320, y: 238 },
-  { number: 3, name: 'Camar', role: 'BEK', keeper: false, x: 320, y: 546 },
-  { number: 4, name: 'Alap-alap', role: 'GELANDANG', keeper: false, x: 520, y: 392 },
-  { number: 5, name: 'Bondol', role: 'STRIKER', keeper: false, x: 600, y: 392 },
+export const BALL = {
+  /** Rolling friction: the ball keeps this fraction of speed each second. */
+  friction: 0.45,
+  /** A ball slower than this is caught and dribbled instead of bouncing off. */
+  trapSpeed: 430,
+  /** Wall bounce keeps this much speed. */
+  wallBounce: 0.55,
+  /** How far ahead of its owner the ball sits while dribbling. */
+  dribbleGap: 24,
+};
+
+export const KICK = {
+  /** Weakest kick (a tap pass) and strongest (a held charge), px per second. */
+  minPower: 430,
+  maxPower: 1080,
+  /** Seconds of holding the mouse to reach full power. */
+  chargeTime: 0.9,
+  /** After kicking, the kicker ignores the ball this long (it just left his foot). */
+  graceTime: 0.25,
+};
+
+export const AI = {
+  /** Opponents shoot when this close to the goal they attack, in pixels. */
+  shootRange: 340,
+  /** Aim error of a shot, in pixels either side of the chosen corner. */
+  shootError: 55,
+  /** A pass goes to a teammate this open, in pixels of separation. */
+  passOpen: 90,
+  /** Seconds a goal celebration lasts before the next kickoff. */
+  celebrateTime: 2.5,
+  /** Seconds the kickoff banner shows before play opens. */
+  kickoffTime: 1.2,
+};
+
+export const HOME = {
+  key: 'home',
+  name: 'Elang Senja',
+  short: 'SENJA',
+  color: '#FFC107',
+  numColor: '#151515',
+  keeperColor: '#E53935',
+  /** Home attacks to the right (+x). */
+  attack: 1,
+};
+
+export const AWAY = {
+  key: 'away',
+  name: 'Badak Biru',
+  short: 'BADAK',
+  color: '#1565C0',
+  numColor: '#FFFFFF',
+  keeperColor: '#FB8C00',
+  /** Away attacks to the left (-x). */
+  attack: -1,
+};
+
+/**
+ * Each squad: number, name, role, shoe colour, headband colour and body size.
+ * The keeper (number 1) wears the team's second colour so he reads at a glance.
+ * Names are the birds and rhinos of the two sides, five each.
+ */
+export const ROSTER_HOME = [
+  { num: 1, name: 'Rajawali', role: 'KIPER', shoe: '#7B1FA2', headband: '#E53935', size: 1.12 },
+  { num: 2, name: 'Garuda', role: 'BEK', shoe: '#FFFFFF', headband: '#FF7043', size: 1.08 },
+  { num: 3, name: 'Camar', role: 'BEK', shoe: '#212121', headband: '#26A69A', size: 1.0 },
+  { num: 4, name: 'Alap-alap', role: 'GELANDANG', shoe: '#D32F2F', headband: '#FFFFFF', size: 0.98 },
+  { num: 5, name: 'Bondol', role: 'STRIKER', shoe: '#1565C0', headband: '#FFD54F', size: 1.1 },
 ];
 
-// The away team's names (same numbers, roles and spots as SQUAD, mirrored).
-export const AWAY_SQUAD = [
-  { number: 1, name: 'Tanduk', role: 'KIPER', keeper: true, x: 104, y: 392 },
-  { number: 2, name: 'Baja', role: 'BEK', keeper: false, x: 320, y: 238 },
-  { number: 3, name: 'Cula', role: 'BEK', keeper: false, x: 320, y: 546 },
-  { number: 4, name: 'Gempur', role: 'GELANDANG', keeper: false, x: 520, y: 392 },
-  { number: 5, name: 'Tangguh', role: 'STRIKER', keeper: false, x: 600, y: 392 },
-];
-export const KIT_VARIANTS = [
-  { shoe: '#FFFFFF', band: null, size: 0 },
-  { shoe: '#111111', band: '#FFFFFF', size: 1 },
-  { shoe: '#E53935', band: null, size: -1 },
-  { shoe: '#FFFFFF', band: '#111111', size: 2 },
-  { shoe: '#111111', band: '#FFD54F', size: 2 },
+export const ROSTER_AWAY = [
+  { num: 1, name: 'Tanduk', role: 'KIPER', shoe: '#4E342E', headband: '#FB8C00', size: 1.14 },
+  { num: 2, name: 'Baja', role: 'BEK', shoe: '#FFFFFF', headband: '#FFCA28', size: 1.1 },
+  { num: 3, name: 'Cula', role: 'BEK', shoe: '#212121', headband: '#AB47BC', size: 1.02 },
+  { num: 4, name: 'Gempur', role: 'GELANDANG', shoe: '#E53935', headband: '#FFFFFF', size: 0.98 },
+  { num: 5, name: 'Tangguh', role: 'STRIKER', shoe: '#FFC107', headband: '#26A69A', size: 1.12 },
 ];
 
-export const BEST_KEY = 'liga-senja-best';
+/** Home base spots (kickoff formation); away mirrors them across the centre. */
+export const FORMATION_HOME = [
+  { x: 148, y: 360 },
+  { x: 350, y: 225 },
+  { x: 350, y: 495 },
+  { x: 540, y: 360 },
+  { x: 608, y: 360 },
+];
+
+export const PALETTE = {
+  backdrop: '#0D1B2A',
+  grassA: '#2E7D32',
+  grassB: '#388E3C',
+  line: '#FFFFFF',
+  stand: '#1B2A3A',
+  crowdDot: ['#FFD54F', '#FF8A65', '#4FC3F7', '#F06292', '#AED581', '#FFF176'],
+  ball: '#FFFFFF',
+  ballShade: '#9E9E9E',
+  scoreboard: '#0D1B2A',
+  scoreboardEdge: '#FFC107',
+  text: '#FFFFFF',
+  muted: '#B0BEC5',
+  gold: '#FFC107',
+  red: '#E53935',
+  green: '#43A047',
+  panel: '#10233A',
+};
+
+export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** Crowd dots drawn along the top and bottom stands. */
+export const CROWD_COUNT = 220;
